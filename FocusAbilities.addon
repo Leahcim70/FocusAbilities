@@ -4,7 +4,7 @@
 ## Version: 1.0.0
 ## AddOnVersion: 10000
 ## APIVersion: 101051 101052
-## DependsOn: LibAddonMenu-2.0>=38
+## DependsOn: LibAddonMenu-2.0>=43
 ## SavedVariables: FocusAbilitiesSV
 
 lang/en.lua

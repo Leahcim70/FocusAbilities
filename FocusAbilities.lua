@@ -498,7 +498,7 @@ end
 -- Ist eine umschaltbare Fertigkeit gerade an? Geprüft wird der Schalter-Zustand des Slots
 -- und zusätzlich, ob ein Effekt mit derselben ID oder demselben Namen auf dem Spieler liegt.
 local function IsAbilityActive(slot, abilityId, nowMs)
-    if IsSlotToggled and IsSlotToggled(slot.index, slot.bar) then return true end
+    if IsSlotToggled(slot.index, slot.bar) then return true end
     ScanBuffs(nowMs)
     if buffIds[abilityId] then return true end
     local name = abilityNames[abilityId]
@@ -511,7 +511,7 @@ end
 
 local function IsUltimateReady(slot)
     if slot.index ~= ULT_SLOT or not sv.showUltReady then return false end
-    local cost = GetSlotAbilityCost(slot.index, COMBAT_MECHANIC_FLAGS_ULTIMATE, slot.bar) or 0
+    local cost = GetSlotAbilityCost(slot.index, COMBAT_MECHANIC_FLAGS_ULTIMATE, slot.bar)
     return cost > 0 and GetUnitPower("player", COMBAT_MECHANIC_FLAGS_ULTIMATE) >= cost
 end
 
@@ -590,7 +590,7 @@ local function ComputeSlot(slot, nowMs, inCombat)
 
     -- "Bei Proc anbieten": das Spiel lässt die Fertigkeit auf der Aktionsleiste aufleuchten
     if sv.atProc[abilityId] then
-        if ActionSlotHasActivationHighlight and ActionSlotHasActivationHighlight(index, bar) then
+        if ActionSlotHasActivationHighlight(index, bar) then
             slot.state = STATE_OFFER
         end
         return
@@ -609,13 +609,13 @@ local function ComputeSlot(slot, nowMs, inCombat)
 
     -- Restzeit: Der Timer des Spiels wird als eigenes Ablaufende gemerkt und selbst weitergezählt.
     -- Meldet das Spiel zwischendurch nichts (inaktive Leiste, anderes Ziel), läuft er trotzdem weiter.
-    local native = GetActionSlotEffectTimeRemaining(index, bar) or 0
+    local native = GetActionSlotEffectTimeRemaining(index, bar)
     if native > 0 then
         nativeSeen[abilityId] = true
         local newEnd = nowMs + native
         -- Neuer oder erneuerter Timer: Gesamtdauer für den Füllstand merken
         if not slot.endTime or zo_abs(newEnd - slot.endTime) > 500 then
-            local total = GetActionSlotEffectDuration(index, bar) or 0
+            local total = GetActionSlotEffectDuration(index, bar)
             slot.total = total >= native and total or native
         end
         slot.endTime = newEnd
@@ -875,8 +875,8 @@ local function RenderSlot(slot, pulse, strong)
         end
 
         local stackCount = 0
-        if slot ~= potionSlot and not slot.muted and GetActionSlotEffectStackCount then
-            stackCount = GetActionSlotEffectStackCount(slot.index, slot.bar) or 0
+        if slot ~= potionSlot and not slot.muted then
+            stackCount = GetActionSlotEffectStackCount(slot.index, slot.bar)
         end
         slot.stacks:SetText(stackCount > 0 and tostring(stackCount) or "")
     end
@@ -1001,7 +1001,7 @@ function FA.PrintDebug()
         if id ~= 0 then
             d(string.format("L%d S%d %s (%d): zustand=%d spiel=%d eigen=%d gesamt=%d hatTimer=%s dauer=%d vorlauf=%d proc=%s an=%s",
                 slot.bar, slot.index, GetAbilityName(id), id, slot.state,
-                GetActionSlotEffectTimeRemaining(slot.index, slot.bar) or 0,
+                GetActionSlotEffectTimeRemaining(slot.index, slot.bar),
                 slot.endTime and (slot.endTime - nowMs) or 0, slot.total or 0,
                 tostring(sv.timed[id] or false), GetBaseDuration(id),
                 GetLeadMs(slot),
@@ -1044,9 +1044,7 @@ end
 
 -- Blendet die normale Aktionsleiste des Spiels aus oder wieder ein
 function FA.ApplyActionBarVisibility()
-    if ACTION_BAR_FRAGMENT and ACTION_BAR_FRAGMENT.SetHiddenForReason then
-        ACTION_BAR_FRAGMENT:SetHiddenForReason(FA.name, sv.hideActionBar == true)
-    end
+    ACTION_BAR_FRAGMENT:SetHiddenForReason(FA.name, sv.hideActionBar == true)
 end
 
 -- Nach Änderungen in den Einstellungen aufrufen
