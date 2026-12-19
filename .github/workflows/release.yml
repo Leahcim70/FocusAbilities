@@ -1,0 +1,55 @@
+name: Build release zip
+
+# Ein gepushter Tag wie 1.0.1 erzeugt ein Release mit FocusAbilities-1.0.1.zip.
+# Die Versionsnummer des Tags wird dabei in das Manifest und in den Code geschrieben.
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version from tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Tag '$GITHUB_REF_NAME' is not a version like 1.2.3" >&2
+            exit 1
+          fi
+          # 1.2.3 -> 10203, die fortlaufende Zahl, an der das Spiel die neuere Version erkennt
+          addon_version=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "addon_version=$addon_version" >> "$GITHUB_OUTPUT"
+
+      - name: Write version into manifest and code
+        run: |
+          sed -i -E "s/^## Version: .*/## Version: ${{ steps.version.outputs.version }}/" FocusAbilities.addon
+          sed -i -E "s/^## AddOnVersion: .*/## AddOnVersion: ${{ steps.version.outputs.addon_version }}/" FocusAbilities.addon
+          sed -i -E "s/^FA\.version = \".*\"/FA.version = \"${{ steps.version.outputs.version }}\"/" FocusAbilities.lua
+          grep -q "^## Version: ${{ steps.version.outputs.version }}" FocusAbilities.addon
+          grep -q "^## AddOnVersion: ${{ steps.version.outputs.addon_version }}" FocusAbilities.addon
+          grep -q "^FA.version = \"${{ steps.version.outputs.version }}\"" FocusAbilities.lua
+
+      - name: Create zip
+        run: |
+          mkdir -p dist/FocusAbilities
+          cp -r FocusAbilities.addon *.lua lang textures dist/FocusAbilities/
+          cd dist
+          zip -r "FocusAbilities-${{ steps.version.outputs.version }}.zip" FocusAbilities
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: dist/*.zip
