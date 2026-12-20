@@ -96,6 +96,7 @@ local MIN_3D_SCALE, MAX_3D_SCALE = 0.5, 2.2
 local slots = {}            -- Liste aller Slot-Anzeigen
 local slotLookup = {}       -- [bar][slotIndex] = Slot-Anzeige
 local potionSlot            -- Anzeige für den Trank im Schnellzugriff
+local POTION_BAR = 99       -- Kennung des Trank-Slots; keine echte Leiste, steht deshalb weder in slots noch in slotLookup
 local nativeSeen = {}       -- [abilityId] = true, sobald das Spiel selbst einen Timer geliefert hat
 local durationCache = {}    -- [abilityId] = Dauer in ms laut Tooltip
 local unlocked = false
@@ -284,6 +285,9 @@ end
 -- mit der Kamera auf den Bildschirm projiziert. Höhe, Abstand und Neigung der Kamera verändern den
 -- Bogen dadurch von selbst so, als würden die Symbole um den Charakter schweben.
 local cam = {} -- Kamera und Bogen-Achsen des aktuellen Bildes
+local camMoved = true      -- hat sich seit der vorigen Abfrage etwas an Kamera, Charakter oder Bildausschnitt geändert?
+local cameraUsable = nil   -- lieferte die Kamera bei der letzten Anordnung eine Projektion?
+local FRUSTUM_PROBE_DEPTH = 1000 -- cm; in dieser Tiefe wird der Bildausschnitt verglichen, um ein geändertes Sichtfeld zu bemerken
 
 local function UpdateCamera()
     Set3DRenderSpaceToCurrentCamera(cameraControl:GetName())
@@ -291,7 +295,22 @@ local function UpdateCamera()
     local fX, fY, fZ = cameraControl:Get3DRenderSpaceForward()
     local rX, rY, rZ = cameraControl:Get3DRenderSpaceRight()
     local uX, uY, uZ = cameraControl:Get3DRenderSpaceUp()
-    if not cX or not fX or not rX or not uX then return false end
+    local _, pX, pY, pZ = GetUnitRawWorldPosition("player")
+    if not cX or not fX or not rX or not uX or not pX then return false end
+    local uiWidth, uiHeight = GuiRoot:GetDimensions()
+    local probeWidth, probeHeight = GetWorldDimensionsOfViewFrustumAtDepth(FRUSTUM_PROBE_DEPTH)
+
+    -- Steht alles still, muss der Bogen nicht neu berechnet und gesetzt werden (siehe ComputePlacements).
+    -- "Rechts" folgt aus "vorne" und "oben" und braucht keinen eigenen Vergleich.
+    camMoved = cX ~= cam.x or cY ~= cam.y or cZ ~= cam.z
+        or fX ~= cam.forwardX or fY ~= cam.forwardY or fZ ~= cam.forwardZ
+        or uX ~= cam.upX or uY ~= cam.upY or uZ ~= cam.upZ
+        or pX ~= cam.rawPlayerX or pY ~= cam.rawPlayerY or pZ ~= cam.rawPlayerZ
+        or uiWidth ~= cam.uiWidth or uiHeight ~= cam.uiHeight
+        or probeWidth ~= cam.probeWidth or probeHeight ~= cam.probeHeight
+    cam.rawPlayerX, cam.rawPlayerY, cam.rawPlayerZ = pX, pY, pZ
+    cam.uiWidth, cam.uiHeight = uiWidth, uiHeight
+    cam.probeWidth, cam.probeHeight = probeWidth, probeHeight
 
     -- Die drei Achsen der Kamera stehen senkrecht aufeinander und haben die Länge 1. Deshalb braucht es
     -- keine Matrix: Die Lage eines Punktes aus Sicht der Kamera ergibt sich direkt aus den Skalarprodukten
@@ -309,10 +328,7 @@ local function UpdateCamera()
     cam.nearX, cam.nearZ = nX / nLength, nZ / nLength
     cam.sideX, cam.sideZ = rX / sLength, rZ / sLength
 
-    local _, pX, pY, pZ = GetUnitRawWorldPosition("player")
-    if not pX then return false end
     cam.playerX, cam.playerY, cam.playerZ = pX, pY + sv.height3d * 100, pZ
-    cam.uiWidth, cam.uiHeight = GuiRoot:GetDimensions()
     return true
 end
 
@@ -343,8 +359,14 @@ end
 
 local placements = {} -- [Spalte] = { x, y, scale }, wird wiederverwendet
 
-local function ComputePlacements(count)
-    local use3d = sv.follow3d and UpdateCamera()
+-- Berechnet die Spalten neu. Liefert false, wenn sich seit der letzten Anordnung nichts bewegt hat
+-- und die bisherigen Positionen weiter gelten ("force" = auf jeden Fall neu berechnen).
+local function ComputePlacements(count, force)
+    local use3d = (sv.follow3d and UpdateCamera()) == true
+    local unchanged = use3d == cameraUsable and not (use3d and camMoved)
+    cameraUsable = use3d
+    if unchanged and not force then return false end
+
     for i = 1, count do
         local placement = placements[i]
         if not placement then
@@ -366,6 +388,7 @@ local function ComputePlacements(count)
             placement.x, placement.y, placement.scale = GetArcPosition(i, count)
         end
     end
+    return true
 end
 
 -- Setzt Position und Größe eines Slots. "full" = auch Darstellung und Übergänge zurücksetzen.
@@ -448,7 +471,8 @@ end
 local function Layout(full)
     local firstColumn = sv.showPotion and 1 or 0
     local count = firstColumn + (sv.showUltimate and ULT_SLOT or (ULT_SLOT - 1)) - FIRST_SLOT + 1
-    ComputePlacements(count)
+    -- Im 3D-Modus wird das in jedem Bild aufgerufen: Stehen Kamera und Charakter still, bleibt alles, wie es ist
+    if not ComputePlacements(count, full) then return end
 
     for _, slot in ipairs(slots) do
         local placement = slot.visible and placements[firstColumn + slot.index - FIRST_SLOT + 1]
@@ -921,12 +945,17 @@ local function ComputePotion(inCombat)
     end
 end
 
-local function UpdateAll(nowMs, inCombat, pulse)
+-- Ein Durchlauf besteht aus drei getrennten Teilen: rechnen (ComputeAll), bei Bedarf neu anordnen (Layout)
+-- und zeichnen (RenderAll). Das Rechnen kann eine Neuanordnung auslösen, etwa wenn ein Slot sichtbar wird;
+-- gezeichnet wird deshalb erst danach, und zwar genau einmal.
+local function ComputeAll(nowMs, inCombat)
     for _, slot in ipairs(slots) do
         ComputeSlot(slot, nowMs, inCombat)
     end
     ComputePotion(inCombat)
+end
 
+local function RenderAll(pulse)
     local nextSlot = sv.highlightNext and FindNextSlot() or nil
     for _, slot in ipairs(slots) do
         RenderSlot(slot, pulse, not sv.highlightNext or slot == nextSlot)
@@ -961,12 +990,12 @@ local function OnUpdate()
         pulse = 0.775 + 0.225 * math.sin(nowMs / PULSE_PERIOD_MS * 2 * math.pi)
     end
 
-    UpdateAll(nowMs, inCombat, pulse)
+    ComputeAll(nowMs, inCombat)
     if layoutDirty then
+        -- Setzt auch die Darstellung der Slots zurück; das Zeichnen direkt danach stellt sie im selben Durchlauf wieder her
         Layout(true)
-        -- Nach einer Neuanordnung sofort neu zeichnen, damit nichts für einen Moment falsch aussieht
-        UpdateAll(nowMs, inCombat, pulse)
     end
+    RenderAll(pulse)
 end
 
 -- Ersatz-Timer: Liefert das Spiel für eine Fertigkeit keinen eigenen Timer, zählt die Dauer aus der Beschreibung
@@ -1081,7 +1110,7 @@ local function CreateUI()
         end
     end
 
-    potionSlot = CreateSlot(99, 0)
+    potionSlot = CreateSlot(POTION_BAR, 0)
 
     -- Hilfselement für die Kamera-Abfrage im 3D-Modus
     cameraControl = WINDOW_MANAGER:CreateControl("FocusAbilitiesCamera", GuiRoot, CT_CONTROL)

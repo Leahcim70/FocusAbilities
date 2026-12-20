@@ -14,7 +14,7 @@ Add-on for The Elder Scrolls Online. It shows which skill to use when, as an arc
 
 ## Requirements
 
-- ESO API version 101051 (Update 51)
+- ESO API version 101051 or 101052 (Update 51 or 52)
 - [LibAddonMenu-2.0](https://www.esoui.com/downloads/info7-LibAddonMenu.html), version 43 or later
 
 ## Installation
