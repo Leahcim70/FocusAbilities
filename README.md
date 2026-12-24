@@ -1,5 +1,7 @@
 # FocusAbilities
 
+**AI disclosure:** I am a professional software developer and use AI (Claude Code) as a development tool for this add-on. I decide how it works and test it in the game myself.
+
 Add-on for The Elder Scrolls Online. It shows which skill to use when, as an arc of icons around your character, so you do not have to look down at the action bar.
 
 *Deutsch: Zeigt als Bogen um den Charakter, welche Fertigkeit wann dran ist, damit man nicht auf die Aktionsleiste schauen muss.*
@@ -44,4 +46,4 @@ English and German. Texts are in `lang/`; the game loads the file that matches i
 
 ## Code from other add-ons
 
-None. All code was written for this add-on, with the help of AI (Claude Code).
+None. All code was written for this add-on; see the AI disclosure at the top.
